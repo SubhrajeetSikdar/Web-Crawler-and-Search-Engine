@@ -1,4 +1,4 @@
-# 🔍 PySearch
+#  PySearch
 
 An async web crawler and full-text search engine written from scratch in Python. It crawls sites politely, builds a transactional inverted index in SQLite, and ranks results using **Okapi BM25**—accessible via CLI, a FastAPI JSON API, or a lightweight web UI.
 
