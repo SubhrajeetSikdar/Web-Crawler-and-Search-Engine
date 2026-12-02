@@ -38,7 +38,6 @@ An async web crawler and full-text search engine written from scratch in Python.
 ## Architecture & Data Flow
 
 ### Crawl, Index & Query Flow
-
 ```mermaid
 flowchart LR
     Seeds([Seed URLs]) --> Frontier[(URL Frontier)]
