@@ -6,7 +6,6 @@ An async web crawler and full-text search engine written from scratch in Python.
 
 ## Table of Contents
 
-
 - [Features](#features)
 - [Architecture & Data Flow](#architecture--data-flow)
 - [Quick Start](#quick-start)
