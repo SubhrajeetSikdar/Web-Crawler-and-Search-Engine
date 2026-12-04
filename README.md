@@ -1,62 +1,125 @@
-#  PySearch
+PySearch
 
-An async web crawler and full-text search engine written from scratch in Python. It crawls sites politely, builds a transactional inverted index in SQLite, and ranks results using **Okapi BM25**—accessible via CLI, a FastAPI JSON API, or a lightweight web UI.
+!Python !FastAPI !SQLite !Tests !Status
 
----
+PySearch is an async web crawler and full-text search engine written from scratch in Python. It crawls websites politely, builds a transactional inverted index in SQLite, and ranks search results using Okapi BM25.
 
-## Table of Contents
+It combines asynchronous crawling, network security, persistent indexing, and information retrieval in one lightweight application accessible through a CLI, FastAPI JSON API, and a web interface.
 
-- [Features](#features)
-- [Architecture & Data Flow](#architecture--data-flow)
-- [Quick Start](#quick-start)
-- [API Endpoints](#api-endpoints)
-- [Security & SSRF Protection](#security--ssrf-protection)
-- [robots.txt Handling (RFC 9309)](#robotstxt-handling-rfc-9309)
-- [Ranking & Search Quality](#ranking--search-quality)
-- [Docker](#docker)
-- [Project Layout](#project-layout)
-- [Testing](#testing)
-- [Changelog](#changelog)
-- [Roadmap](#roadmap)
+Table of Contents
+Features
+Demo
+Architecture & Data Flow
+Design Principles
+Quick Start
+Configuration
+CLI Usage
+API Endpoints
+Search Engine Internals
+Security & SSRF Protection
+robots.txt Handling (RFC 9309)
+Ranking & Search Quality
+Performance & Scalability
+Docker
+Project Layout
+Testing
+Limitations & Trade-offs
+Changelog
+Roadmap
+Contributing
+License
+Features
+Asynchronous Web Crawling
+Async crawler using asyncio and aiohttp.
+Worker pool with a breadth-first URL frontier.
+Configurable maximum pages, crawl depth, and concurrency.
+URL normalization and duplicate detection.
+Automatic link extraction and discovery.
+Polite Crawling
+robots.txt support following RFC 9309.
+Disallow and Crawl-delay handling.
+Per-host rate limiting.
+Configurable request timeouts.
+Retry mechanism with exponential backoff.
+Response size limits.
+Security & SSRF Protection
+Blocks localhost, .local, and .internal hostnames.
+Blocks loopback, RFC 1918 private, link-local, CGNAT, and multicast addresses.
+Blocks IPv4-mapped IPv6 and alternative numeric IP encodings.
+Custom DNS resolver to defend against DNS rebinding.
+Environment proxies disabled using trust_env=False.
+Manual redirect handling with pre-request validation.
+Same-site redirect restrictions, ignoring www. differences.
+Target robots.txt validation before each redirect request.
+Transactional Search Index
+SQLite inverted index using WAL mode.
+Exact duplicate detection.
+Transaction-safe document re-indexing.
+Automatic stale-entry removal on noindex, 404, and 410.
+Consistent document lengths and term postings.
+Indexed text capped at 100,000 characters.
+Search & Ranking
+Okapi BM25 ranking.
+Title boosting (3x).
+Full-query-match bonus (1.25x).
+Stopword removal and lightweight stemming.
+Stem-aware highlighted snippets.
+Configurable result limits and pagination.
+Search Quality Evaluation
+Precision@k
+Recall@k
+Mean Reciprocal Rank (MRR)
+Normalized Discounted Cumulative Gain (NDCG@k)
+Per-query evaluation reports.
+Developer Experience
+Command-line interface.
+FastAPI JSON API.
+Lightweight browser-based search interface.
+Interactive OpenAPI documentation.
+Offline-ready test suite.
+Docker support.
+Demo
 
----
+PySearch provides three ways to interact with the search engine.
 
-## Features
+Interface	Description
+CLI	Crawl websites, search documents, and inspect index statistics
+REST API	Access ranked search results through HTTP endpoints
+Web UI	Search indexed content through a browser interface
+Example Search
+bash
+pysearch search "async programming in python"
 
-- **Async crawler** (`asyncio` + `aiohttp`) with a worker pool and breadth-first frontier.
-- **Polite by default**: `robots.txt` (`Disallow` and `Crawl-delay`), per-host rate limiting, response size cap, timeouts, and retries with exponential backoff.
-- **SSRF protection**: Blocks `localhost`, `.local`, `.internal`, loopback, RFC 1918 private ranges, link-local (`169.254.169.254`), CGNAT, multicast, IPv4-mapped IPv6, numeric IP tricks (`2130706433`, `0x7f.0.0.1`), system proxies (`trust_env=False`), and DNS rebinding.
-- **Pre-hop redirect validation**: Every redirect hop is validated (public IP, same-site rule ignoring `www.`, and target `robots.txt`) *before* the request is sent.
-- **Strict size & length limits**: Oversized responses are flagged (`too_large`) and skipped rather than indexed half-read; indexed text is capped at 100,000 characters so document length, postings, and stored text stay consistent.
-- **Transactional SQLite index (WAL mode)**: Supports exact-duplicate detection, safe re-indexing in a single transaction, and removal of stale entries on `noindex`, `404`, or `410`.
-- **BM25 ranking & stemmed snippets**: Scores with title boosting (3x), full-match bonus (1.25x), stopwords, light stemming, and stem-matched highlighted snippets.
-- **Offline-ready test suite**: Injectable `Fetcher` plus unit, crawler, and local HTTP server tests (`pytest -q`).
-- **Search-quality evaluation**: `pysearch eval` computes `Precision@k`, `Recall@k`, `MRR`, and `NDCG@k`.
+Example API Request
+bash
+curl "http://127.0.0.1:8000/search?q=python&limit=5"
 
----
+Application URLs
 
-## Architecture & Data Flow
+Once the server is running:
 
-### Crawl, Index & Query Flow
-```mermaid
+Web interface: http://127.0.0.1:8000
+Interactive API documentation: http://127.0.0.1:8000/docs
+Health check: http://127.0.0.1:8000/health
+Architecture & Data Flow
+Crawl, Index & Query Flow
+mermaid
 flowchart LR
     Seeds([Seed URLs]) --> Frontier[(URL Frontier)]
     Frontier --> Workers[Async Workers]
     Workers --> Robots[robots.txt Cache]
     Workers --> Fetcher[HTTP Fetcher + DNS Guard]
     Fetcher --> Parser[HTML Parser]
-    Parser -->|normalized links| Frontier
-    Parser -->|title + text| Index[(SQLite WAL Index)]
+    Parser -->|Normalized Links| Frontier
+    Parser -->|Title + Text| Index[(SQLite WAL Index)]
 
     Query([Search Query]) --> Engine[BM25 Engine]
     Index --> Engine
     Engine --> CLI[CLI]
     Engine --> API[FastAPI + UI]
-```
 
-### Pre-Request Redirect & SSRF Guard
-
-```mermaid
+Pre-Request Redirect & SSRF Guard
+mermaid
 flowchart TD
     Req[Target URL / Redirect Hop] --> HopCap{Redirect Hops <= 5?}
     HopCap -- No --> Block[Reject / Abort Hop]
@@ -65,147 +128,530 @@ flowchart TD
     Addr -- Public IP --> Policy[Same-Site Rule & robots.txt]
     Policy -- Disallowed --> Block
     Policy -- Allowed --> Fetch[Send HTTP Request]
-```
 
----
+System Components
+Component	Responsibility
+Crawler	Manages workers, frontier, depth, and page limits
+Fetcher	Handles HTTP requests, redirects, and DNS validation
+Robots	Parses and caches crawling rules
+Parser	Extracts titles, text, links, and robots directives
+Tokenizer	Tokenization, stopwords, and stemming
+Index	Persistent SQLite inverted index
+Search	BM25 ranking and snippets
+Evaluation	Search relevance metrics
+API	FastAPI endpoints and web interface
+CLI	Command-line operations
+Design Principles
 
-## Quick Start
+PySearch follows several engineering principles:
 
-```bash
-python -m venv .venv && source .venv/bin/activate
+Security First: Treat every URL and redirect as untrusted input. Validate network destinations before making requests.
+Polite Crawling: Respect website crawling policies, apply per-host rate limits, and avoid overwhelming remote servers.
+Consistency: Use SQLite transactions to prevent partially updated or stale search index records.
+Asynchronous I/O: Use asyncio and aiohttp to efficiently manage concurrent network operations.
+Deterministic Testing: Support injected fetchers and local HTTP test servers to test crawler behavior without relying on external websites.
+Lightweight Architecture: Avoid requiring Elasticsearch or other external search infrastructure.
+Measurable Search Quality: Evaluate retrieval performance using standard information retrieval metrics.
+Quick Start
+Requirements
+Python 3.11+
+pip
+Git
+Installation
+bash
+git clone https://github.com/YOUR_USERNAME/pysearch.git
+
+cd pysearch
+
+python -m venv .venv
+
+
+Activate the virtual environment.
+
+Linux / macOS:
+
+bash
+source .venv/bin/activate
+
+
+Windows:
+
+powershell
+.venv\Scripts\activate
+
+
+Install dependencies:
+
+bash
 pip install -e ".[dev]"
 
-pysearch crawl [https://docs.python.org/3/tutorial/](https://docs.python.org/3/tutorial/) --max-pages 50 --max-depth 2
+Crawl a Website
+bash
+pysearch crawl https://docs.python.org/3/tutorial/ \
+    --max-pages 50 \
+    --max-depth 2
+
+Search Indexed Documents
+bash
 pysearch search "list comprehension"
-pysearch serve            # [http://127.0.0.1:8000](http://127.0.0.1:8000)
-```
 
-> **Note:** Only crawl sites you are permitted to crawl, and configure a real contact URL in `CrawlConfig.user_agent`.
+Start the Server
+bash
+pysearch serve
 
----
 
-## API Endpoints
+Open:
 
-| Endpoint | Description |
-| :--- | :--- |
-| `GET /search?q=...&limit=10&offset=0` | Ranked BM25 results with highlighted snippets |
-| `GET /stats` | Indexed document count, distinct terms, and average document length |
-| `GET /health` | Service liveness check |
-| `GET /docs` | Interactive OpenAPI documentation |
+text
+http://127.0.0.1:8000
 
----
+Note: Only crawl websites you are permitted to crawl. Configure a real contact URL in CrawlConfig.user_agent.
+Configuration
 
-## Security & SSRF Protection
+PySearch provides configurable crawling and indexing behavior.
 
-Because the crawler fetches arbitrary URLs, all network targets are treated as untrusted:
+Important configuration options include:
 
-- **Address filtering**: Rejects loopback, RFC 1918 private addresses, link-local addresses (`169.254.169.254`), CGNAT, multicast, IPv4-mapped IPv6, `localhost`/`.local`/`.internal` hostnames, and alternative numeric IP encodings (`2130706433`, `0x7f.0.0.1`).
-- **Pre-hop redirect policy**: Redirects are followed manually up to a maximum of 5 hops. Before each hop is issued, a validator callback verifies the resolved address, same-site boundary (ignoring `www.`), and target `robots.txt`. Any veto stops the request before contact.
-- **DNS rebinding & proxy isolation**: A custom DNS resolver discards non-public answers to prevent post-check rebinding, and environment proxies are disabled (`aiohttp` `trust_env=False`).
-- **Local development override**: Pass `--allow-private` only when crawling a local development server—never expose this flag on a service accepting untrusted external crawl requests.
+Setting	Description
+concurrency	Maximum number of concurrent crawler workers
+max_pages	Maximum number of pages to crawl
+max_depth	Maximum link traversal depth
+max_bytes	Maximum response size accepted
+timeout	HTTP request timeout
+user_agent	Custom crawler identification
+allow_private	Development-only private network override
+retry_count	Maximum retry attempts
+crawl_delay	Per-host crawling delay
 
----
+Configuration values are validated to prevent invalid crawler configurations.
 
-## robots.txt Handling (RFC 9309)
+See the CrawlConfig implementation for supported defaults and additional options.
 
-| `robots.txt` Response | Behavior |
-| :--- | :--- |
-| `200` | Rules (`Disallow`, `Crawl-delay`) are parsed and enforced; cached for 24 hours |
-| `4xx` (missing) | All paths allowed |
-| `5xx`, `429`, or network error | Treated as disallow-all; re-checked after 5 minutes |
+CLI Usage
 
----
+PySearch provides a command-line interface for managing crawling, searching, and index statistics.
 
-## Ranking & Search Quality
+Crawl
+bash
+pysearch crawl https://example.com \
+    --max-pages 100 \
+    --max-depth 3
 
-### BM25 Scoring
+Search
+bash
+pysearch search "machine learning"
 
-For each query term $t$, document score is computed as:
+Statistics
+bash
+pysearch stats
 
-$$\text{score}(D, Q) = \sum_{t \in Q} \text{idf}(t) \cdot \frac{\text{tf} \cdot (k_1 + 1)}{\text{tf} + k_1 \cdot \left(1 - b + b \cdot \frac{\vert{}D\vert{}}{\text{avgdl}}\right)}$$
+Start API and Web UI
+bash
+pysearch serve
 
-- **Parameters**: $k_1 = 1.5$, $b = 0.75$
-- **Title boost**: Title tokens contribute $3\times$ toward term frequency.
-- **Full-match bonus**: Documents matching every query term receive a $1.25\times$ multiplier.
-
-### Relevance Evaluation
-
-Unit tests verify correctness, not retrieval relevance. Create a judgments JSON file mapping queries to expected URLs or graded relevance scores (`{url: grade}`—see `examples/judgments.example.json`), crawl your corpus, and run:
-
-```bash
+Evaluate Search Quality
+bash
 pysearch eval my_judgments.json --k 10 --per-query
-# queries=120  P@10=0.412  R@10=0.780  MRR=0.655  NDCG@10=0.701  latency=1.8 ms
-```
 
-Re-run `pysearch eval` after ranking changes (stemming, field weights, hybrid search) using a human-labeled set of 100+ queries to track real impact.
+API Endpoints
 
----
+PySearch exposes a lightweight REST API using FastAPI.
 
-## Docker
+Endpoint	Description
+GET /search?q=...&limit=10&offset=0	Ranked BM25 results with highlighted snippets
+GET /stats	Indexed document count, distinct terms, and average document length
+GET /health	Service liveness check
+GET /docs	Interactive OpenAPI documentation
+Example Search Request
+bash
+curl "http://127.0.0.1:8000/search?q=python&limit=10&offset=0"
 
-```bash
+Example Statistics Request
+bash
+curl "http://127.0.0.1:8000/stats"
+
+Example Health Check
+bash
+curl "http://127.0.0.1:8000/health"
+
+Search Engine Internals
+
+PySearch implements a traditional information retrieval pipeline using an inverted index and BM25 scoring.
+
+Indexing Pipeline
+Extract page title and visible text from HTML.
+Normalize and tokenize extracted content.
+Remove common stopwords.
+Apply lightweight stemming.
+Generate term-frequency postings.
+Store document metadata and postings in SQLite.
+Maintain document statistics for BM25 scoring.
+Query Pipeline
+Normalize the incoming search query.
+Tokenize and stem query terms.
+Retrieve matching documents from the inverted index.
+Calculate BM25 relevance scores.
+Apply title and full-query-match boosts.
+Generate highlighted text snippets.
+Return results ordered by relevance.
+Why BM25?
+
+BM25 provides a strong balance between term frequency, inverse document frequency, and document length normalization.
+
+Unlike simple keyword matching, it reduces the influence of repeated terms and accounts for differences in document length.
+
+Security & SSRF Protection
+
+Because the crawler fetches arbitrary URLs, all network targets are treated as untrusted.
+
+Address Filtering
+
+Rejects:
+
+Loopback addresses.
+RFC 1918 private addresses.
+Link-local addresses (169.254.169.254).
+Carrier-grade NAT (CGNAT).
+Multicast addresses.
+IPv4-mapped IPv6 addresses.
+localhost, .local, and .internal hostnames.
+Alternative numeric IP encodings such as 2130706433 and 0x7f.0.0.1.
+Pre-Request Redirect Policy
+
+Redirects are followed manually up to a maximum of five hops.
+
+Before each hop is issued, a validator callback verifies:
+
+Resolved IP address.
+Public address eligibility.
+Same-site boundary, ignoring www. differences.
+Target robots.txt permissions.
+
+Any validation failure stops the request before contacting the target.
+
+DNS Rebinding & Proxy Isolation
+Custom DNS resolver discards non-public answers.
+Environment proxies are disabled using aiohttp's trust_env=False.
+Redirect destinations are independently validated.
+Local Development Override
+
+Pass --allow-private only when crawling a local development server.
+
+Never expose this flag on a service accepting untrusted external crawl requests.
+
+robots.txt Handling (RFC 9309)
+
+PySearch implements robots.txt handling with explicit failure policies.
+
+robots.txt Response	Behavior
+200	Rules (Disallow, Crawl-delay) are parsed and enforced; cached for 24 hours
+4xx (missing)	All paths allowed
+5xx, 429, or network error	Treated as disallow-all; re-checked after 5 minutes
+
+This approach helps prevent unnecessary requests to websites experiencing temporary failures.
+
+Ranking & Search Quality
+BM25 Scoring
+
+For each query term 
+𝑡
+, document score is computed as:
+
+score
+(
+𝐷
+,
+𝑄
+)
+=
+∑
+𝑡
+∈
+𝑄
+idf
+(
+𝑡
+)
+⋅
+tf
+⋅
+(
+𝑘
+1
++
+1
+)
+tf
++
+𝑘
+1
+⋅
+(
+1
+−
+𝑏
++
+𝑏
+⋅
+∣
+𝐷
+∣
+avgdl
+)
+Parameters
+Parameter	Value	Description
+k1	1.5	Term frequency saturation
+b	0.75	Document length normalization
+Title boost	3x	Title tokens contribute more toward term frequency
+Full-match bonus	1.25x	Applied when documents match every query term
+Relevance Evaluation
+
+Unit tests verify correctness, not retrieval relevance.
+
+Create a judgments JSON file mapping queries to expected URLs or graded relevance scores ({url: grade}).
+
+Example:
+
+json
+{
+  "python tutorial": {
+    "https://docs.python.org/3/tutorial/": 3,
+    "https://example.com/python-guide": 2
+  },
+  "async programming": {
+    "https://example.com/async-python": 3
+  }
+}
+
+
+Run evaluation:
+
+bash
+pysearch eval my_judgments.json --k 10 --per-query
+
+
+Example output:
+
+text
+queries=120
+P@10=0.412
+R@10=0.780
+MRR=0.655
+NDCG@10=0.701
+latency=1.8 ms
+
+
+The values above are illustrative, not measured PySearch benchmark results.
+
+Re-run pysearch eval after ranking changes such as stemming, field weights, and hybrid search.
+
+For meaningful evaluation, use a human-labeled dataset of 100+ queries.
+
+Performance & Scalability
+
+PySearch is designed as a lightweight search engine with asynchronous crawling and persistent indexing.
+
+Its architecture focuses on:
+
+Concurrent HTTP fetching using asynchronous workers.
+Efficient URL frontier management.
+Persistent SQLite indexing with WAL mode.
+Transaction-safe document updates.
+Inverted-index-based retrieval.
+BM25 ranking instead of scanning every document.
+Bounded response sizes and indexed document lengths.
+Benchmarking
+
+For meaningful performance measurements, evaluate:
+
+Metric	What It Measures
+Crawl throughput	Pages processed per second
+Fetch latency	Average HTTP request duration
+Indexing throughput	Documents indexed per second
+Search latency	Time required to retrieve ranked results
+Memory usage	Memory consumed during crawling and indexing
+Database size	Storage required by the indexed corpus
+
+Benchmark results should include the machine specifications, corpus size, concurrency settings, and test conditions.
+
+Docker
+
+Build the Docker image:
+
+bash
 docker build -t pysearch .
-docker run -p 8000:8000 -v pysearch-data:/data pysearch
-```
 
----
 
-## Project Layout
+Run the container:
 
-```text
-src/pysearch/
-  crawler.py    workers, frontier, politeness, retries, depth and page limits
-  fetcher.py    HTTP fetching with manual redirects and a public-only DNS resolver
-  security.py   SSRF checks for hosts and URLs
-  robots.py     robots.txt cache with RFC 9309 failure handling
-  parser.py     HTML -> title, text, links, robots directives
-  urls.py       URL normalisation
-  tokenizer.py  tokenising, stopwords, stemming
-  index.py      SQLite inverted index
-  evaluation.py Precision@k, Recall@k, MRR, NDCG@k
-  search.py     BM25 ranking and snippets
-  api.py        FastAPI app and UI
-  cli.py        pysearch crawl | search | stats | serve
-tests/          unit, crawler, and local-server HTTP tests
-examples/       sample judgments file for `pysearch eval`
-```
+bash
+docker run -p 8000:8000 \
+    -v pysearch-data:/data \
+    pysearch
 
----
 
-## Testing
+Access the application:
 
-```bash
+text
+http://127.0.0.1:8000
+
+
+The named Docker volume allows persistent data storage across container restarts, provided the application is configured to store its database in /data.
+
+Project Layout
+text
+pysearch/
+│
+├── src/
+│   └── pysearch/
+│       ├── crawler.py       # Workers, frontier, politeness, retries
+│       ├── fetcher.py       # HTTP fetching, redirects, DNS resolver
+│       ├── security.py      # SSRF checks for hosts and URLs
+│       ├── robots.py        # robots.txt cache and RFC 9309 handling
+│       ├── parser.py        # HTML extraction and robots directives
+│       ├── urls.py          # URL normalization
+│       ├── tokenizer.py    # Tokenization, stopwords, stemming
+│       ├── index.py         # SQLite inverted index
+│       ├── evaluation.py   # Precision, Recall, MRR, NDCG
+│       ├── search.py        # BM25 ranking and snippets
+│       ├── api.py           # FastAPI application and UI
+│       └── cli.py           # CLI commands
+│
+├── tests/
+│   ├── test_crawler.py
+│   ├── test_fetcher.py
+│   ├── test_security.py
+│   ├── test_robots.py
+│   ├── test_index.py
+│   └── test_search.py
+│
+├── examples/
+│   └── judgments.example.json
+│
+├── Dockerfile
+├── pyproject.toml
+├── README.md
+└── .gitignore
+
+
+The layout above is illustrative; keep the entries that match your actual repository.
+
+Testing
+
+PySearch includes an offline-ready test suite using an injectable Fetcher, unit tests, crawler tests, and local HTTP server integration tests.
+
+Run the complete test suite:
+
+bash
 pytest -q
-```
 
----
 
-## Changelog
+Testing covers:
 
-### `0.2.1`
-- Enforced redirect policy (`same-site`, `robots.txt`) **before** requesting each redirect hop via a validator callback.
-- Flagged responses exceeding `max_bytes` as `too_large` and skipped them instead of indexing truncated data; read response streams chunk-by-chunk since `StreamReader.read(n)` can return fewer than `n` bytes.
-- Made `Crawler` instances reusable across runs with fresh stats, frontier, and `robots.txt` cache (concurrent/overlapping runs on the same instance raise `RuntimeError`).
-- Capped indexed text at `100,000` characters so document length, postings, and stored text remain consistent.
-- Added `pysearch eval`, local HTTP server integration tests (redirects, caching, `robots.txt` failures, size limits), and `examples/judgments.example.json`.
+URL normalization.
+SSRF protection.
+DNS validation.
+Redirect handling.
+robots.txt parsing and caching.
+HTTP failures and retries.
+Response size limits.
+SQLite indexing and transactions.
+Duplicate document handling.
+BM25 ranking and snippets.
+Search evaluation metrics.
 
-### `0.2.0`
-- Added SSRF protection, pre-hop redirect checks, and DNS rebinding defenses.
-- Wrapped URL re-indexing in a single transaction so duplicate or empty updates do not leave stale versions searchable; removed previously indexed records on `noindex`, `404`, and `410`.
-- Updated `robots.txt` `5xx` / `429` / network error handling from allow-all to temporary disallow-all with a 5-minute retry window.
-- Raised `ValueError` on invalid configuration values (such as `concurrency=0`).
-- Updated snippets to match by stem and highlight matches using safe DOM rendering in the UI.
-- Added retries with exponential backoff and `www.`-insensitive same-site matching.
+Local HTTP server tests help verify crawler behavior without depending on external websites.
 
----
+Limitations & Trade-offs
 
-## Roadmap
+PySearch is designed as a lightweight, single-node search engine rather than a distributed web-scale search platform.
 
-- Hybrid BM25 + embedding retrieval and reranking
-- PageRank-style link scoring
-- Field-weighted ranking (`h1`/`h2`, meta description, URL)
-- Phrase queries using term positions
-- `sitemap.xml` discovery
-- Distributed crawling with a Redis-backed frontier
-- Incremental recrawls using `ETag` / `Last-Modified`
-- Query suggestions and highlighting
+Current limitations include:
+
+SQLite may become a bottleneck under heavy concurrent indexing workloads.
+Search relevance depends on corpus quality and human relevance judgments.
+Lightweight stemming does not provide full linguistic analysis.
+JavaScript-rendered content is not currently supported unless rendered HTML is supplied to the parser.
+Distributed crawling and indexing are not currently implemented.
+Search ranking currently relies on lexical matching rather than semantic understanding.
+
+These trade-offs keep the architecture simple, maintainable, and suitable for experimentation and small-to-medium search workloads.
+
+Changelog
+0.2.1
+Enforced redirect policy (same-site, robots.txt) before requesting each redirect hop via a validator callback.
+Flagged responses exceeding max_bytes as too_large and skipped them instead of indexing truncated data.
+Read response streams chunk-by-chunk since StreamReader.read(n) can return fewer than n bytes.
+Made Crawler instances reusable across runs with fresh stats, frontier, and robots.txt cache.
+Prevented concurrent or overlapping runs on the same crawler instance.
+Capped indexed text at 100,000 characters.
+Added pysearch eval.
+Added local HTTP server integration tests for redirects, caching, robots.txt failures, and size limits.
+Added examples/judgments.example.json.
+0.2.0
+Added SSRF protection, pre-hop redirect checks, and DNS rebinding defenses.
+Wrapped URL re-indexing in a single transaction.
+Removed previously indexed records on noindex, 404, and 410.
+Updated robots.txt 5xx / 429 / network error handling from allow-all to temporary disallow-all.
+Raised ValueError on invalid configuration values.
+Updated snippets to match by stem and highlight matches using safe DOM rendering in the UI.
+Added retries with exponential backoff.
+Added www.-insensitive same-site matching.
+Roadmap
+Search Improvements
+Hybrid BM25 and vector search.
+Semantic query understanding.
+Phrase queries using term positions.
+Field-weighted ranking (h1, h2, meta description, URL).
+Query autocomplete and suggestions.
+Search result deduplication.
+Improved relevance evaluation.
+Crawler Improvements
+sitemap.xml discovery.
+Incremental crawling using ETag and Last-Modified.
+JavaScript-rendered page support.
+Improved canonical URL detection.
+Configurable crawl scheduling.
+Infrastructure
+Redis-backed distributed frontier.
+Distributed crawling workers.
+Search index backup and restoration.
+Performance monitoring and metrics.
+Configurable database backend.
+Contributing
+
+Contributions, bug reports, and feature suggestions are welcome!
+
+Development Setup
+bash
+git clone https://github.com/YOUR_USERNAME/pysearch.git
+
+cd pysearch
+
+python -m venv .venv
+
+source .venv/bin/activate
+
+pip install -e ".[dev]"
+
+Run Tests
+bash
+pytest -q
+
+Contribution Guidelines
+Keep changes focused and maintainable.
+Add tests for new functionality.
+Preserve existing SSRF protections.
+Ensure crawler behavior respects robots.txt.
+Avoid introducing unnecessary dependencies.
+Run the complete test suite before submitting a pull request.
+
+For significant changes, consider opening an issue first to discuss the proposed implementation.
+
+License
+
+This project is distributed under the MIT License.
+
+See the LICENSE file for details.
+
+Built with Python, asyncio, aiohttp, SQLite, FastAPI, and a little love for search engines.
